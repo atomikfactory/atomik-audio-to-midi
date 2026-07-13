@@ -1,0 +1,4 @@
+basic-pitch[onnx]
+demucs
+yt-dlp
+pretty_midi
