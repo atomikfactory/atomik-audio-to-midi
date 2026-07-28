@@ -286,6 +286,7 @@ def build_drum_midi(
     drum_map: dict,
     tempo: float = 120.0,
     note_duration: float = 0.05,
+    fixed_velocity: bool = False,
 ) -> pretty_midi.PrettyMIDI:
     """Build a MIDI file with drum hits using the given drum_map preset."""
     midi = pretty_midi.PrettyMIDI(initial_tempo=tempo)
@@ -293,8 +294,11 @@ def build_drum_midi(
 
     def add_hits(onsets, velocities, pitch):
         for i, t in enumerate(onsets):
-            vel = velocities[i] if i < len(velocities) else DEFAULT_VELOCITY
-            vel = max(1, min(127, vel))
+            if fixed_velocity:
+                vel = 127
+            else:
+                vel = velocities[i] if i < len(velocities) else DEFAULT_VELOCITY
+                vel = max(1, min(127, vel))
             note = pretty_midi.Note(
                 velocity=vel,
                 pitch=pitch,
@@ -322,6 +326,7 @@ def transcribe_drums(
     drum_map_preset: str = DEFAULT_MAP,
     device: str = "cpu",
     model_name: str = "htdemucs",
+    fixed_velocity: bool = False,
     verbose: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Path:
@@ -399,6 +404,7 @@ def transcribe_drums(
         kick_vel, snare_vel, hihat_vel,
         drum_map=drum_map,
         tempo=midi_tempo,
+        fixed_velocity=fixed_velocity,
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

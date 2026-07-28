@@ -16,7 +16,10 @@ import argparse
 import sys
 import time
 
-from converter import process_input, process_drums, process_stems
+from converter import (
+    process_input, process_drums, process_stems,
+    DEFAULT_ONSET_THRESHOLD, DEFAULT_FRAME_THRESHOLD, DEFAULT_MIN_NOTE_LENGTH,
+)
 
 
 BANNER = """
@@ -70,16 +73,16 @@ examples:
     # Melodic tuning (basic-pitch)
     melodic = parser.add_argument_group("melodic tuning (basic-pitch)")
     melodic.add_argument(
-        "--onset", type=float, default=0.5,
-        help="Onset detection threshold 0.0-1.0 (default: 0.5). Lower = more notes.",
+        "--onset", type=float, default=DEFAULT_ONSET_THRESHOLD,
+        help=f"Onset detection threshold 0.0-1.0 (default: {DEFAULT_ONSET_THRESHOLD}). Lower = more notes.",
     )
     melodic.add_argument(
-        "--frame", type=float, default=0.3,
-        help="Frame activation threshold 0.0-1.0 (default: 0.3). Lower = more notes.",
+        "--frame", type=float, default=DEFAULT_FRAME_THRESHOLD,
+        help=f"Frame activation threshold 0.0-1.0 (default: {DEFAULT_FRAME_THRESHOLD}). Lower = more notes.",
     )
     melodic.add_argument(
-        "--min-note-length", type=float, default=127.7,
-        help="Minimum note duration in ms (default: 127.7).",
+        "--min-note-length", type=float, default=DEFAULT_MIN_NOTE_LENGTH,
+        help=f"Minimum note duration in ms (default: {DEFAULT_MIN_NOTE_LENGTH}). Higher = fewer, longer notes.",
     )
     melodic.add_argument(
         "--min-freq", type=float, default=None,
@@ -113,6 +116,10 @@ examples:
     parser.add_argument(
         "--no-auto-bpm", action="store_true",
         help="Disable auto BPM detection (use --tempo value or default 120).",
+    )
+    parser.add_argument(
+        "--same-velocity", action="store_true", dest="same_velocity",
+        help="Write every note at max velocity (127) instead of the detected/estimated velocity.",
     )
     parser.add_argument(
         "-q", "--quiet", action="store_true",
@@ -159,6 +166,7 @@ def main(args=None) -> int:
                 drum_map_preset=opts.drum_map,
                 onset_sensitivity=opts.sensitivity,
                 device=opts.device,
+                fixed_velocity=opts.same_velocity,
                 verbose=verbose,
             )
             elapsed = time.time() - t0
@@ -182,6 +190,7 @@ def main(args=None) -> int:
                 auto_bpm=auto_bpm,
                 drum_map_preset=opts.drum_map,
                 device=opts.device,
+                fixed_velocity=opts.same_velocity,
                 verbose=verbose,
             )
             elapsed = time.time() - t0
@@ -204,6 +213,7 @@ def main(args=None) -> int:
                 minimum_frequency=opts.min_freq,
                 maximum_frequency=opts.max_freq,
                 midi_tempo=tempo,
+                fixed_velocity=opts.same_velocity,
                 verbose=verbose,
             )
             elapsed = time.time() - t0

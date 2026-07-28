@@ -13,6 +13,35 @@ logging.getLogger("root").setLevel(logging.ERROR)
 
 SUPPORTED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".mp4", ".wma", ".aac", ".webm", ".opus"}
 
+# Recommended basic-pitch defaults, tuned to produce cleaner, less cluttered
+# transcriptions than the library's own (looser) defaults.
+DEFAULT_ONSET_THRESHOLD = 0.65
+DEFAULT_FRAME_THRESHOLD = 0.4
+DEFAULT_MIN_NOTE_LENGTH = 150.0
+
+# Frequency crossover between the "bass" and "other" (lead) stems, used to
+# filter out cross-talk (e.g. bass harmonics detected an octave too high in
+# the bass stem, or low-end bleed detected as notes in the lead stem).
+# C3 (scientific pitch, MIDI 48) = 130.81 Hz, chosen to sit above a bass
+# guitar's open strings (E1=41Hz .. G2=98Hz) while still filtering out
+# octave-detection artifacts and unrelated low-end bleed in the lead stem.
+STEM_FREQUENCY_SPLIT_HZ = 130.81
+
+FIXED_VELOCITY = 127
+
+
+def _apply_fixed_velocity(midi_data) -> None:
+    """Set every note's velocity to FIXED_VELOCITY (127) in place."""
+    for instrument in midi_data.instruments:
+        for note in instrument.notes:
+            note.velocity = FIXED_VELOCITY
+
+
+def _strip_pitch_bends(midi_data) -> None:
+    """Remove all pitch bend automation (basic-pitch's contour/glide data) in place."""
+    for instrument in midi_data.instruments:
+        instrument.pitch_bends = []
+
 
 def is_url(text: str) -> bool:
     return bool(re.match(r"https?://", text.strip()))
@@ -55,12 +84,13 @@ def download_audio(url: str, output_dir: Path, verbose: bool = False) -> Path:
 def convert_audio_to_midi(
     audio_path: Path,
     output_path: Optional[Path] = None,
-    onset_threshold: float = 0.5,
-    frame_threshold: float = 0.3,
-    minimum_note_length: float = 127.7,
+    onset_threshold: float = DEFAULT_ONSET_THRESHOLD,
+    frame_threshold: float = DEFAULT_FRAME_THRESHOLD,
+    minimum_note_length: float = DEFAULT_MIN_NOTE_LENGTH,
     minimum_frequency: Optional[float] = None,
     maximum_frequency: Optional[float] = None,
     midi_tempo: float = 120.0,
+    fixed_velocity: bool = False,
     verbose: bool = False,
 ) -> Path:
     """Convert an audio file to MIDI using basic-pitch. Returns path to the MIDI file."""
@@ -92,6 +122,10 @@ def convert_audio_to_midi(
         melodia_trick=True,
         midi_tempo=midi_tempo,
     )
+
+    _strip_pitch_bends(midi_data)
+    if fixed_velocity:
+        _apply_fixed_velocity(midi_data)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     midi_data.write(str(output_path))
@@ -125,12 +159,13 @@ def resolve_audio_source(source: str, verbose: bool = False) -> tuple:
 def process_input(
     source: str,
     output_path: Optional[str] = None,
-    onset_threshold: float = 0.5,
-    frame_threshold: float = 0.3,
-    minimum_note_length: float = 127.7,
+    onset_threshold: float = DEFAULT_ONSET_THRESHOLD,
+    frame_threshold: float = DEFAULT_FRAME_THRESHOLD,
+    minimum_note_length: float = DEFAULT_MIN_NOTE_LENGTH,
     minimum_frequency: Optional[float] = None,
     maximum_frequency: Optional[float] = None,
     midi_tempo: float = 120.0,
+    fixed_velocity: bool = False,
     verbose: bool = False,
 ) -> Path:
     """
@@ -153,6 +188,7 @@ def process_input(
             minimum_frequency=minimum_frequency,
             maximum_frequency=maximum_frequency,
             midi_tempo=midi_tempo,
+            fixed_velocity=fixed_velocity,
             verbose=verbose,
         )
     finally:
@@ -169,6 +205,7 @@ def process_drums(
     drum_map_preset: str = "reason",
     device: str = "cpu",
     model_name: str = "htdemucs",
+    fixed_velocity: bool = False,
     verbose: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Path:
@@ -192,6 +229,7 @@ def process_drums(
             drum_map_preset=drum_map_preset,
             device=device,
             model_name=model_name,
+            fixed_velocity=fixed_velocity,
             verbose=verbose,
             on_progress=on_progress,
         )
@@ -212,14 +250,15 @@ STEM_LABELS = {
 def process_stems(
     source: str,
     output_dir: Optional[str] = None,
-    onset_threshold: float = 0.5,
-    frame_threshold: float = 0.3,
-    minimum_note_length: float = 127.7,
+    onset_threshold: float = DEFAULT_ONSET_THRESHOLD,
+    frame_threshold: float = DEFAULT_FRAME_THRESHOLD,
+    minimum_note_length: float = DEFAULT_MIN_NOTE_LENGTH,
     midi_tempo: Optional[float] = None,
     auto_bpm: bool = True,
     drum_map_preset: str = "reason",
     onset_sensitivity: float = 0.3,
     device: str = "cpu",
+    fixed_velocity: bool = False,
     verbose: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> list:
@@ -277,6 +316,9 @@ def process_stems(
             melodia_trick=True,
             midi_tempo=midi_tempo,
         )
+        _strip_pitch_bends(midi_data)
+        if fixed_velocity:
+            _apply_fixed_velocity(midi_data)
         midi_data.write(str(full_midi_path))
         _status(f"  full: {len(note_events)} notes -> {full_midi_path.name}")
         output_paths = [full_midi_path]
@@ -332,11 +374,19 @@ def process_stems(
                     kick_vel, snare_vel, hihat_vel,
                     drum_map=drum_map,
                     tempo=midi_tempo,
+                    fixed_velocity=fixed_velocity,
                 )
                 midi_data.write(str(midi_path))
                 total = len(kick_onsets) + len(snare_onsets) + len(hihat_onsets)
                 _status(f"  {label}: {total} drum hits -> {midi_path.name}")
             else:
+                # Constrain the bass/lead stems to their expected registers so
+                # cross-talk (bass harmonics detected in the lead stem, or
+                # low-end bleed detected as bass-stem notes) gets filtered out
+                # before basic-pitch even looks for it.
+                stem_min_freq = STEM_FREQUENCY_SPLIT_HZ if sname == "other" else None
+                stem_max_freq = STEM_FREQUENCY_SPLIT_HZ if sname == "bass" else None
+
                 _status(f"  {label}: basic-pitch transcription...")
                 _, midi_data, note_events = predict(
                     audio_path=str(wav_path),
@@ -344,10 +394,15 @@ def process_stems(
                     onset_threshold=onset_threshold,
                     frame_threshold=frame_threshold,
                     minimum_note_length=minimum_note_length,
+                    minimum_frequency=stem_min_freq,
+                    maximum_frequency=stem_max_freq,
                     multiple_pitch_bends=False,
                     melodia_trick=True,
                     midi_tempo=midi_tempo,
                 )
+                _strip_pitch_bends(midi_data)
+                if fixed_velocity:
+                    _apply_fixed_velocity(midi_data)
                 midi_data.write(str(midi_path))
                 _status(f"  {label}: {len(note_events)} notes -> {midi_path.name}")
 
