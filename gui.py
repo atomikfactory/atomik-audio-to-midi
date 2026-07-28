@@ -11,7 +11,10 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 
-from converter import process_input, process_drums, process_stems, SUPPORTED_AUDIO_EXTENSIONS
+from converter import (
+    process_input, process_drums, process_stems, SUPPORTED_AUDIO_EXTENSIONS,
+    DEFAULT_ONSET_THRESHOLD, DEFAULT_FRAME_THRESHOLD, DEFAULT_MIN_NOTE_LENGTH,
+)
 from drum_transcriber import DRUM_MAPS, DEFAULT_MAP
 
 
@@ -124,22 +127,22 @@ class AudioToMidiApp:
         mel_grid.columnconfigure(1, weight=1)
 
         ttk.Label(mel_grid, text="Onset threshold:").grid(row=0, column=0, sticky="w", pady=2)
-        self.onset_var = tk.DoubleVar(value=0.5)
-        self.onset_label = ttk.Label(mel_grid, text="0.50", width=5)
+        self.onset_var = tk.DoubleVar(value=DEFAULT_ONSET_THRESHOLD)
+        self.onset_label = ttk.Label(mel_grid, text=f"{DEFAULT_ONSET_THRESHOLD:.2f}", width=5)
         self.onset_label.grid(row=0, column=2, padx=(6, 0))
         ttk.Scale(mel_grid, from_=0.05, to=0.95, variable=self.onset_var,
                   command=lambda v: self.onset_label.config(text=f"{float(v):.2f}")).grid(row=0, column=1, sticky="ew", padx=8, pady=2)
 
         ttk.Label(mel_grid, text="Frame threshold:").grid(row=1, column=0, sticky="w", pady=2)
-        self.frame_var = tk.DoubleVar(value=0.3)
-        self.frame_label = ttk.Label(mel_grid, text="0.30", width=5)
+        self.frame_var = tk.DoubleVar(value=DEFAULT_FRAME_THRESHOLD)
+        self.frame_label = ttk.Label(mel_grid, text=f"{DEFAULT_FRAME_THRESHOLD:.2f}", width=5)
         self.frame_label.grid(row=1, column=2, padx=(6, 0))
         ttk.Scale(mel_grid, from_=0.05, to=0.95, variable=self.frame_var,
                   command=lambda v: self.frame_label.config(text=f"{float(v):.2f}")).grid(row=1, column=1, sticky="ew", padx=8, pady=2)
 
         ttk.Label(mel_grid, text="Min note length (ms):").grid(row=2, column=0, sticky="w", pady=2)
-        self.min_note_var = tk.IntVar(value=128)
-        self.min_note_label = ttk.Label(mel_grid, text="128", width=5)
+        self.min_note_var = tk.IntVar(value=int(DEFAULT_MIN_NOTE_LENGTH))
+        self.min_note_label = ttk.Label(mel_grid, text=str(int(DEFAULT_MIN_NOTE_LENGTH)), width=5)
         self.min_note_label.grid(row=2, column=2, padx=(6, 0))
         ttk.Scale(mel_grid, from_=10, to=500, variable=self.min_note_var,
                   command=lambda v: self.min_note_label.config(text=f"{int(float(v))}")).grid(row=2, column=1, sticky="ew", padx=8, pady=2)
@@ -183,6 +186,12 @@ class AudioToMidiApp:
 
         self.bpm_hint_label = ttk.Label(shared_frame, text="", style="Sub.TLabel")
         self.bpm_hint_label.grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 0))
+
+        self.same_velocity_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            shared_frame, text="Same velocity (all notes at max, 127)",
+            variable=self.same_velocity_var,
+        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         # Show melodic panel by default
         self._on_mode_change()
@@ -341,6 +350,7 @@ class AudioToMidiApp:
                     auto_bpm=False,
                     drum_map_preset=self.drum_map_var.get(),
                     onset_sensitivity=self.sensitivity_var.get(),
+                    fixed_velocity=self.same_velocity_var.get(),
                     on_progress=self._progress_callback,
                     verbose=False,
                 )
@@ -356,6 +366,7 @@ class AudioToMidiApp:
                     midi_tempo=tempo,
                     auto_bpm=False,
                     drum_map_preset=self.drum_map_var.get(),
+                    fixed_velocity=self.same_velocity_var.get(),
                     on_progress=self._progress_callback,
                     verbose=False,
                 )
@@ -371,6 +382,7 @@ class AudioToMidiApp:
                     frame_threshold=self.frame_var.get(),
                     minimum_note_length=float(self.min_note_var.get()),
                     midi_tempo=tempo,
+                    fixed_velocity=self.same_velocity_var.get(),
                     verbose=False,
                 )
                 elapsed = time.time() - t0
